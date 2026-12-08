@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>气球风险决策任务 (BART)</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; min-height: 100%;
+      background: linear-gradient(180deg, #161E54 0%, #0E1338 55%, #080B22 100%);
+      color: #F4F7FF;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    .wrap {
+      max-width: 560px; min-height: 100vh; margin: 0 auto;
+      padding: 20px 18px 30px; display: flex; flex-direction: column;
+    }
+    .screen { display: none; flex: 1; flex-direction: column; }
+    .screen.active { display: flex; }
+
+    .badge {
+      align-self: center;
+      background: rgba(88, 120, 255, 0.2); border: 1px solid rgba(150, 178, 255, 0.45);
+      color: #C9DAFF; font-size: 12px; font-weight: 700;
+      padding: 5px 14px; border-radius: 999px; margin-bottom: 14px;
+    }
+    h1 { text-align: center; font-size: 26px; font-weight: 900; margin-bottom: 10px; }
+    .sub { text-align: center; font-size: 13px; color: #B4C4EC; line-height: 1.6; margin-bottom: 18px; }
+
+    .card {
+      background: rgba(18, 25, 78, 0.78); border: 1px solid rgba(138, 162, 255, 0.34);
+      border-radius: 18px; padding: 18px; margin-bottom: 16px;
+    }
+    .rules li {
+      list-style: none; font-size: 14px; line-height: 1.7; color: #E6EEFF;
+      padding-left: 20px; position: relative; margin-bottom: 6px;
+    }
+    .rules li::before { content: "•"; position: absolute; left: 4px; color: #FFD93D; font-weight: 900; }
+    .rules strong { color: #FFD93D; }
+
+    .field-label { font-size: 13px; font-weight: 700; color: #DCE5FF; margin-bottom: 8px; display: block; }
+    .id-input {
+      width: 100%; height: 46px; border-radius: 12px;
+      border: 1.5px solid rgba(145, 168, 255, 0.48);
+      background: rgba(8, 12, 40, 0.85); color: #FFFFFF;
+      font-size: 16px; padding: 0 14px; outline: none;
+      user-select: text;
+    }
+    .id-input:focus { border-color: #FFD93D; }
+    .id-hint { font-size: 12px; color: #7CFFB8; margin-top: 8px; min-height: 18px; }
+
+    .btn-primary {
+      width: 100%; height: 52px; border: none; border-radius: 14px;
+      background: linear-gradient(90deg, #FF9F2E, #FFD32A);
+      color: #090D30; font-size: 17px; font-weight: 900; cursor: pointer;
+      box-shadow: 0 8px 24px rgba(255, 159, 46, 0.28);
+    }
+    .btn-primary:active { transform: scale(0.98); }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-secondary {
+      width: 100%; height: 52px; border-radius: 14px;
+      border: 1.5px solid rgba(54, 229, 139, 0.65);
+      background: rgba(54, 229, 139, 0.16); color: #8DFFC4;
+      font-size: 16px; font-weight: 900; cursor: pointer;
+    }
+    .btn-secondary:active { transform: scale(0.98); }
+
+    /* Task HUD */
+    .phase-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .phase-tag {
+      font-size: 12px; font-weight: 800; padding: 5px 12px; border-radius: 999px;
+      background: rgba(255, 217, 61, 0.16); border: 1px solid #FFD93D; color: #FFD93D;
+    }
+    .phase-tag.formal {
+      background: rgba(56, 182, 255, 0.18); border-color: #38B6FF; color: #8ED8FF;
+    }
+    .hud-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px;
+    }
+    .hud-box {
+      background: rgba(16, 22, 74, 0.8); border: 1px solid rgba(138, 162, 255, 0.3);
+      border-radius: 14px; padding: 10px 8px; text-align: center;
+    }
+    .hud-val { font-family: Consolas, monospace; font-size: 20px; font-weight: 900; color: #FFD93D; }
+    .hud-lbl { font-size: 11px; color: #A6B8E8; margin-top: 2px; }
+
+    .stage {
+      flex: 1; min-height: 290px;
+      background: rgba(11, 15, 50, 0.78); border: 1.5px solid rgba(138, 162, 255, 0.32);
+      border-radius: 24px; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; position: relative;
+      overflow: hidden; margin-bottom: 16px;
+    }
+    .balloon-wrap {
+      display: flex; flex-direction: column; align-items: center;
+      transition: transform 0.12s ease-out;
+    }
+    .balloon-body {
+      width: 96px; height: 114px; border-radius: 50% 50% 48% 48%;
+      background: radial-gradient(circle at 32% 28%, #FF9AA8 0%, #FF4D6D 48%, #B81D3D 100%);
+      box-shadow: inset -10px -14px 24px rgba(0, 0, 0, 0.25), 0 12px 32px rgba(255, 77, 109, 0.38);
+      position: relative;
+    }
+    .balloon-body::after {
+      content: ""; position: absolute; left: 22%; top: 18%; width: 18%; height: 26%;
+      border-radius: 50%; background: rgba(255, 255, 255, 0.38); transform: rotate(-22deg);
+    }
+    .balloon-knot {
+      width: 14px; height: 10px; background: #C82344;
+      clip-path: polygon(50% 0%, 0% 100%, 100% 100%); margin-top: -2px;
+    }
+    .balloon-string {
+      width: 2px; height: 34px; background: rgba(255, 255, 255, 0.45);
+    }
+    .boom-text {
+      font-size: 64px; font-weight: 900; display: none;
+    }
+    .stage-msg {
+      position: absolute; bottom: 14px; left: 12px; right: 12px;
+      text-align: center; font-size: 14px; font-weight: 800; color: #DCE5FF;
+    }
+
+    .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .kbd-tip { text-align: center; font-size: 11px; color: #8496C8; margin-top: 10px; }
+
+    /* Done Screen */
+    .done-icon { font-size: 64px; text-align: center; margin: 24px 0 12px; }
+    .status-box {
+      background: rgba(54, 229, 139, 0.14); border: 1.5px solid #36E58B;
+      color: #9CFFD0; border-radius: 14px; padding: 14px; text-align: center;
+      font-size: 14px; font-weight: 700; margin-bottom: 16px; line-height: 1.6;
+    }
+    .status-box.warn {
+      background: rgba(255, 159, 46, 0.16); border-color: #FF9F2E; color: #FFD996;
+    }
+    .summary-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;
+    }
+    .sum-item {
+      background: rgba(16, 22, 74, 0.8); border: 1px solid rgba(138, 162, 255, 0.3);
+      border-radius: 14px; padding: 14px; text-align: center;
+    }
+    .sum-v { font-family: Consolas, monospace; font-size: 24px; font-weight: 900; color: #FFD93D; }
+    .sum-l { font-size: 12px; color: #A6B8E8; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- 1. 欢迎与编号核对页 -->
+    <section id="scr-intro" class="screen active">
+      <div id="cfg-subtitle" class="badge">睡眠质量与风险决策研究 · 实验部分</div>
+      <h1 id="cfg-title">气球风险决策任务 (BART)</h1>
+      <p class="sub">请仔细阅读下方指导语，本实验仅需约 3～5 分钟，数据将自动安全上传</p>
+
+      <div class="card">
+        <ul class="rules">
+          <li>屏幕上会依次出现多个气球，每点击一次 <strong>「给气球充气」</strong>，气球会变大且本轮暂存分 <strong>+1</strong>。</li>
+          <li>每个气球都有一个随机的承受上限，如果充气过度，气球会 <strong>突然爆破</strong>，本轮暂存分将 <strong>清零</strong>。</li>
+          <li>您可以随时点击 <strong>「见好就收存分」</strong>，将本轮暂存分安全存入总分，并进入下一个气球。</li>
+          <li>您的目标是：在避免气球爆破的前提下，尽可能获得<strong>更高的安全总分</strong>。</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <label id="cfg-id-label" class="field-label" for="participant-id">请输入您的实验编号（需与刚才问卷中填写的一致）</label>
+        <input id="participant-id" class="id-input" type="text" maxlength="40" placeholder="例如：手机号后四位 或 匿名代号" />
+        <div id="id-hint" class="id-hint"></div>
+      </div>
+
+      <button id="btn-start" class="btn-primary" type="button">确认编号并开始实验</button>
+    </section>
+
+    <!-- 2. 实验任务页 -->
+    <section id="scr-task" class="screen">
+      <div class="phase-bar">
+        <div id="phase-tag" class="phase-tag">练习阶段（不计入正式数据）</div>
+        <div id="hud-sub-id" style="font-size:12px;color:#A6B8E8;">编号：--</div>
+      </div>
+
+      <div class="hud-grid">
+        <div class="hud-box">
+          <div id="hud-balloon" class="hud-val">1 / 30</div>
+          <div class="hud-lbl">当前气球</div>
+        </div>
+        <div class="hud-box">
+          <div id="hud-temp" class="hud-val" style="color:#38B6FF;">0</div>
+          <div class="hud-lbl">本轮暂存分</div>
+        </div>
+        <div class="hud-box">
+          <div id="hud-bank" class="hud-val" style="color:#36E58B;">0</div>
+          <div class="hud-lbl">安全总分</div>
+        </div>
+      </div>
+
+      <div class="stage">
+        <div id="balloon-wrap" class="balloon-wrap">
+          <div class="balloon-body"></div>
+          <div class="balloon-knot"></div>
+          <div class="balloon-string"></div>
+        </div>
+        <div id="boom-text" class="boom-text">💥 爆了！</div>
+        <div id="stage-msg" class="stage-msg">点击下方按钮给气球充气，或随时存分</div>
+      </div>
+
+      <div class="controls">
+        <button id="btn-pump" class="btn-primary" type="button">🎈 充气 (+1)</button>
+        <button id="btn-collect" class="btn-secondary" type="button">💰 存分进入下一个</button>
+      </div>
+      <div class="kbd-tip">电脑端支持快捷键：空格键 = 充气 ｜ 回车键 = 存分</div>
+    </section>
+
+    <!-- 3. 完成与云端自动回传页 -->
+    <section id="scr-done" class="screen">
+      <div class="done-icon">✅</div>
+      <h1>实验已完成，感谢您的参与！</h1>
+      <p class="sub" id="done-id-text">被试编号：--</p>
+
+      <div id="upload-status" class="status-box">正在安全上传您的实验数据，请稍候...</div>
+
+      <div class="summary-grid">
+        <div class="sum-item">
+          <div id="sum-bank" class="sum-v">0</div>
+          <div class="sum-l">最终安全总分</div>
+        </div>
+        <div class="sum-item">
+          <div id="sum-exploded" class="sum-v">0</div>
+          <div class="sum-l">爆破气球数</div>
+        </div>
+      </div>
+
+      <button id="btn-fallback-dl" class="btn-secondary" type="button" style="display:none;">下载本地备份 CSV（如上传失败请发给主试）</button>
+    </section>
+  </div>
+
+  <script src="./config.js"></script>
+  <script>
+    (function () {
+      const cfg = window.BART_CONFIG || {};
+      document.getElementById("cfg-title").textContent = cfg.STUDY_TITLE || "气球风险决策任务 (BART)";
+      document.getElementById("cfg-subtitle").textContent = cfg.STUDY_SUBTITLE || "行为决策实验";
+      document.getElementById("cfg-id-label").textContent = cfg.ID_LABEL || "请输入您的实验编号";
+      document.getElementById("participant-id").placeholder = cfg.ID_PLACEHOLDER || "例如：手机号后四位";
+
+      // 自动读取问卷星 URL 传参 (?uid= / ?id= / ?sojumpparm= / ?sub=)
+      const params = new URLSearchParams(window.location.search);
+      const urlId = params.get("uid") || params.get("id") || params.get("sojumpparm") || params.get("sub") || "";
+      const idInput = document.getElementById("participant-id");
+      const idHint = document.getElementById("id-hint");
+      if (urlId) {
+        idInput.value = urlId;
+        idHint.textContent = "✓ 已自动同步问卷星传来的被试编号，请核对无误后直接开始";
+      }
+
+      // Web Audio 充气 / 存分 / 爆破音效
+      let audioCtx = null;
+      function playSfx(type, pitch) {
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          if (!audioCtx) audioCtx = new AC();
+          if (audioCtx.state === "suspended") audioCtx.resume();
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          if (type === "pump") {
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(320 + (pitch || 0) * 18, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.09);
+          } else if (type === "collect") {
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(660, audioCtx.currentTime);
+            osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.07);
+            gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.22);
+          } else {
+            osc.type = "sawtooth";
+            osc.frequency.setValueAtTime(160, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(42, audioCtx.currentTime + 0.24);
+            gain.gain.setValueAtTime(0.22, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.26);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.28);
+          }
+        } catch (e) {}
+      }
+
+      const state = {
+        participantId: "",
+        sourceParam: urlId,
+        deviceType: /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "Mobile" : "PC",
+        isPractice: (cfg.PRACTICE_BALLOONS || 0) > 0,
+        balloonIdx: 1,
+        totalInPhase: (cfg.PRACTICE_BALLOONS || 0) > 0 ? cfg.PRACTICE_BALLOONS : (cfg.FORMAL_BALLOONS || 30),
+        burstAt: 10,
+        pumps: 0,
+        tempPoints: 0,
+        bankPoints: 0,
+        balloonStartTime: 0,
+        lastActionTime: 0,
+        pumpRts: [],
+        locked: false,
+        trials: [],
+        finalPayload: null
+      };
+
+      const scrIntro = document.getElementById("scr-intro");
+      const scrTask = document.getElementById("scr-task");
+      const scrDone = document.getElementById("scr-done");
+      const balloonWrap = document.getElementById("balloon-wrap");
+      const boomText = document.getElementById("boom-text");
+      const stageMsg = document.getElementById("stage-msg");
+
+      function showScreen(el) {
+        [scrIntro, scrTask, scrDone].forEach(s => s.classList.remove("active"));
+        el.classList.add("active");
+      }
+
+      function randBurst() {
+        const min = cfg.MIN_BURST_PUMPS || 2;
+        const max = cfg.MAX_BURST_PUMPS || 32;
+        return min + Math.floor(Math.random() * (max - min + 1));
+      }
+
+      function setupBalloon() {
+        state.pumps = 0;
+        state.tempPoints = 0;
+        state.burstAt = randBurst();
+        state.pumpRts = [];
+        state.balloonStartTime = performance.now();
+        state.lastActionTime = state.balloonStartTime;
+        state.locked = false;
+
+        const tag = document.getElementById("phase-tag");
+        if (state.isPractice) {
+          tag.textContent = "练习阶段（不计入正式数据）";
+          tag.className = "phase-tag";
+        } else {
+          tag.textContent = "正式实验阶段";
+          tag.className = "phase-tag formal";
+        }
+        document.getElementById("hud-balloon").textContent = state.balloonIdx + " / " + state.totalInPhase;
+        document.getElementById("hud-temp").textContent = "0";
+        document.getElementById("hud-bank").textContent = String(state.bankPoints);
+        balloonWrap.style.display = "flex";
+        balloonWrap.style.transform = "scale(1)";
+        boomText.style.display = "none";
+        stageMsg.textContent = "点击「充气」涨分，或随时「存分」落袋为安";
+      }
+
+      function recordTrial(exploded) {
+        const now = performance.now();
+        const meanPumpRt = state.pumpRts.length
+          ? Math.round(state.pumpRts.reduce((a, b) => a + b, 0) / state.pumpRts.length)
+          : 0;
+        if (!state.isPractice) {
+          state.trials.push({
+            balloon_idx: state.balloonIdx,
+            burst_point: state.burstAt,
+            pumps: state.pumps,
+            exploded: exploded ? 1 : 0,
+            earned_points: exploded ? 0 : state.tempPoints,
+            mean_pump_rt_ms: meanPumpRt,
+            total_trial_ms: Math.round(now - state.balloonStartTime),
+            timestamp: new Date().toISOString()
+          });
+        }
+      }
+
+      function nextBalloon() {
+        state.balloonIdx += 1;
+        if (state.balloonIdx > state.totalInPhase) {
+          if (state.isPractice) {
+            state.isPractice = false;
+            state.balloonIdx = 1;
+            state.totalInPhase = cfg.FORMAL_BALLOONS || 30;
+            state.bankPoints = 0;
+            alert("练习阶段结束！下面进入正式实验（共 " + state.totalInPhase + " 个气球），总分已重置为 0。");
+            setupBalloon();
+          } else {
+            finishExperiment();
+          }
+        } else {
+          setupBalloon();
+        }
+      }
+
+      function handlePump() {
+        if (state.locked) return;
+        const now = performance.now();
+        state.pumpRts.push(Math.round(now - state.lastActionTime));
+        state.lastActionTime = now;
+        state.pumps += 1;
+
+        if (state.pumps >= state.burstAt) {
+          state.locked = true;
+          playSfx("boom");
+          balloonWrap.style.display = "none";
+          boomText.style.display = "block";
+          state.tempPoints = 0;
+          document.getElementById("hud-temp").textContent = "0";
+          stageMsg.textContent = "气球爆破！本轮暂存分已清零，即将进入下一个...";
+          recordTrial(true);
+          setTimeout(nextBalloon, 950);
+        } else {
+          playSfx("pump", state.pumps);
+          state.tempPoints += (cfg.POINTS_PER_PUMP || 1);
+          document.getElementById("hud-temp").textContent = String(state.tempPoints);
+          const scale = Math.min(2.15, 1 + state.pumps * 0.055);
+          balloonWrap.style.transform = "scale(" + scale.toFixed(3) + ")";
+          stageMsg.textContent = "已充气 " + state.pumps + " 次 · 是否继续冒险？";
+        }
+      }
+
+      function handleCollect() {
+        if (state.locked) return;
+        if (state.pumps === 0) {
+          stageMsg.textContent = "请至少充气 1 次后再存分哦～";
+          return;
+        }
+        state.locked = true;
+        playSfx("collect");
+        state.bankPoints += state.tempPoints;
+        document.getElementById("hud-bank").textContent = String(state.bankPoints);
+        stageMsg.textContent = "✓ 成功存入 +" + state.tempPoints + " 分！即将进入下一个...";
+        recordTrial(false);
+        setTimeout(nextBalloon, 650);
+      }
+
+      function computeSummary() {
+        const unexploded = state.trials.filter(t => t.exploded === 0);
+        const exploded = state.trials.filter(t => t.exploded === 1);
+        const adjustedPumps = unexploded.length
+          ? +(unexploded.reduce((s, t) => s + t.pumps, 0) / unexploded.length).toFixed(2)
+          : 0;
+        const totalPumps = state.trials.reduce((s, t) => s + t.pumps, 0);
+        const allRts = state.trials.filter(t => t.mean_pump_rt_ms > 0).map(t => t.mean_pump_rt_ms);
+        const meanRt = allRts.length ? Math.round(allRts.reduce((a, b) => a + b, 0) / allRts.length) : 0;
+
+        return {
+          participant_id: state.participantId,
+          source_param: state.sourceParam,
+          device_type: state.deviceType,
+          completed_at: new Date().toLocaleString("zh-CN", { hour12: false }),
+          formal_balloons: state.trials.length,
+          adjusted_pumps: adjustedPumps,
+          total_banked_points: state.bankPoints,
+          exploded_count: exploded.length,
+          explosion_rate: state.trials.length ? +(exploded.length / state.trials.length).toFixed(3) : 0,
+          total_pumps: totalPumps,
+          mean_rt_ms: meanRt,
+          trials: state.trials
+        };
+      }
+
+      async function uploadResult(payload) {
+        const box = document.getElementById("upload-status");
+        const dlBtn = document.getElementById("btn-fallback-dl");
+
+        // 若未配置 Supabase，写入本地演示存储（方便交付前本地验收后台）
+        if (!cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) {
+          try {
+            const list = JSON.parse(localStorage.getItem("bart_demo_records") || "[]");
+            list.unshift(payload);
+            localStorage.setItem("bart_demo_records", JSON.stringify(list));
+            box.textContent = "✓ 数据已保存（本地演示模式）！主试可在 admin.html 后台直接查看并导出 CSV。";
+            return;
+          } catch (e) {}
+        }
+
+        const endpoint = cfg.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/bart_results";
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          try {
+            const headers = {
+              "Content-Type": "application/json",
+              "apikey": cfg.SUPABASE_ANON_KEY,
+              "Prefer": "return=minimal"
+            };
+            if (cfg.SUPABASE_ANON_KEY && cfg.SUPABASE_ANON_KEY.indexOf("eyJ") === 0) {
+              headers["Authorization"] = "Bearer " + cfg.SUPABASE_ANON_KEY;
+            }
+            const resp = await fetch(endpoint, {
+              method: "POST",
+              headers: headers,
+              body: JSON.stringify({
+                participant_id: payload.participant_id,
+                source_param: payload.source_param,
+                device_type: payload.device_type,
+                formal_balloons: payload.formal_balloons,
+                adjusted_pumps: payload.adjusted_pumps,
+                total_banked_points: payload.total_banked_points,
+                exploded_count: payload.exploded_count,
+                explosion_rate: payload.explosion_rate,
+                total_pumps: payload.total_pumps,
+                mean_rt_ms: payload.mean_rt_ms,
+                trials_json: payload.trials
+              })
+            });
+            if (resp.ok) {
+              box.textContent = "✓ 实验数据已自动安全上传至云端后台！感谢参与，您现在可以关闭此页面。";
+              return;
+            }
+          } catch (e) {}
+          await new Promise(r => setTimeout(r, 900 * attempt));
+        }
+
+        box.className = "status-box warn";
+        box.textContent = "当前网络波动导致自动上传失败，请点击下方按钮下载备份文件发给主试，确保数据不丢失！";
+        dlBtn.style.display = "block";
+      }
+
+      function finishExperiment() {
+        const payload = computeSummary();
+        state.finalPayload = payload;
+        document.getElementById("done-id-text").textContent = "被试编号：" + payload.participant_id;
+        document.getElementById("sum-bank").textContent = String(payload.total_banked_points);
+        document.getElementById("sum-exploded").textContent = String(payload.exploded_count);
+        showScreen(scrDone);
+        uploadResult(payload);
+      }
+
+      document.getElementById("btn-start").addEventListener("click", function () {
+        const val = idInput.value.trim();
+        if (!val) {
+          alert("请先输入您的实验编号（与问卷星填写的保持一致），以便数据对齐！");
+          idInput.focus();
+          return;
+        }
+        state.participantId = val;
+        document.getElementById("hud-sub-id").textContent = "编号：" + val;
+        showScreen(scrTask);
+        setupBalloon();
+      });
+
+      document.getElementById("btn-pump").addEventListener("click", handlePump);
+      document.getElementById("btn-collect").addEventListener("click", handleCollect);
+
+      document.addEventListener("keydown", function (ev) {
+        if (!scrTask.classList.contains("active")) return;
+        if (ev.code === "Space") { ev.preventDefault(); handlePump(); }
+        else if (ev.code === "Enter") { ev.preventDefault(); handleCollect(); }
+      });
+
+      document.getElementById("btn-fallback-dl").addEventListener("click", function () {
+        if (!state.finalPayload) return;
+        const p = state.finalPayload;
+        const rows = [["participant_id", "balloon_idx", "burst_point", "pumps", "exploded", "earned_points", "mean_pump_rt_ms", "timestamp"]];
+        p.trials.forEach(t => rows.push([p.participant_id, t.balloon_idx, t.burst_point, t.pumps, t.exploded, t.earned_points, t.mean_pump_rt_ms, "\t" + t.timestamp]));
+        const csv = "\uFEFF" + rows.map(r => r.join(",")).join("\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "BART_" + p.participant_id + ".csv";
+        a.click();
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BART 线上实验 · 主试专属数据后台</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0B1026; color: #EFF3FF;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      padding: 24px 18px 48px;
+    }
+    .container { max-width: 1080px; margin: 0 auto; }
+    .login-box {
+      max-width: 420px; margin: 80px auto; background: #141C42;
+      border: 1px solid rgba(145, 168, 255, 0.35); border-radius: 20px; padding: 32px 26px;
+      text-align: center;
+    }
+    .login-box h1 { font-size: 22px; margin-bottom: 8px; }
+    .login-box p { font-size: 13px; color: #9FB2EB; margin-bottom: 20px; }
+    .pwd-input {
+      width: 100%; height: 46px; border-radius: 12px; border: 1.5px solid rgba(145,168,255,0.45);
+      background: #0A0F28; color: #FFFFFF; font-size: 15px; padding: 0 14px; margin-bottom: 14px;
+    }
+    .btn {
+      height: 44px; border-radius: 12px; border: none; padding: 0 20px;
+      font-size: 14px; font-weight: 800; cursor: pointer;
+    }
+    .btn-gold { background: linear-gradient(90deg, #FF9F2E, #FFD32A); color: #090D30; }
+    .btn-blue { background: #2D6BFF; color: #FFFFFF; }
+    .btn-green { background: #17A86A; color: #FFFFFF; }
+    .btn-ghost { background: rgba(255,255,255,0.08); color: #DCE5FF; border: 1px solid rgba(145,168,255,0.35); }
+    .header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 20px;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px; margin-bottom: 20px;
+    }
+    .kpi {
+      background: #141C42; border: 1px solid rgba(145,168,255,0.28);
+      border-radius: 16px; padding: 18px;
+    }
+    .kpi-v { font-family: Consolas, monospace; font-size: 28px; font-weight: 900; color: #FFD93D; }
+    .kpi-l { font-size: 12px; color: #9FB2EB; margin-top: 4px; }
+    .table-wrap {
+      background: #141C42; border: 1px solid rgba(145,168,255,0.28);
+      border-radius: 16px; overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid rgba(145,168,255,0.14); white-space: nowrap; }
+    th { background: rgba(255,255,255,0.04); color: #A9BCEF; font-weight: 800; }
+    .mode-tip { font-size: 12px; color: #7CFFB8; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="login-view" class="login-box">
+      <h1>🔒 BART 主试专属数据后台</h1>
+      <p>请输入主试密码查看实时收集的被试数据并导出 SPSS/Excel 表格</p>
+      <input id="pwd" class="pwd-input" type="password" placeholder="请输入主试密码" />
+      <button id="btn-login" class="btn btn-gold" style="width:100%;" type="button">进入数据后台</button>
+    </div>
+
+    <div id="dash-view" style="display:none;">
+      <div class="header">
+        <div>
+          <h1 style="font-size:22px;">📊 BART 线上实验数据总控台</h1>
+          <div id="mode-tip" class="mode-tip"></div>
+        </div>
+        <div class="actions">
+          <button id="btn-refresh" class="btn btn-ghost" type="button">🔄 刷新数据</button>
+          <button id="btn-exp-summary" class="btn btn-gold" type="button">📊 导出被试汇总表 (CSV)</button>
+          <button id="btn-exp-trials" class="btn btn-green" type="button">📋 导出逐试次明细表 (CSV)</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi"><div id="k-count" class="kpi-v">0</div><div class="kpi-l">累计完成人数</div></div>
+        <div class="kpi"><div id="k-adj" class="kpi-v">0</div><div class="kpi-l">平均 Adjusted Pumps</div></div>
+        <div class="kpi"><div id="k-bank" class="kpi-v">0</div><div class="kpi-l">平均安全总分</div></div>
+        <div class="kpi"><div id="k-exp" class="kpi-v">0</div><div class="kpi-l">平均爆破气球数</div></div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>序号</th>
+              <th>被试编号</th>
+              <th>完成时间</th>
+              <th>设备</th>
+              <th>正式气球数</th>
+              <th>Adjusted Pumps</th>
+              <th>安全总分</th>
+              <th>爆破数</th>
+              <th>爆破率</th>
+              <th>平均反应时(ms)</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="./config.js"></script>
+  <script>
+    (function () {
+      const cfg = window.BART_CONFIG || {};
+      let currentPwd = "";
+      let records = [];
+
+      async function fetchRecords() {
+        const tip = document.getElementById("mode-tip");
+        if (!cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) {
+          tip.textContent = "当前为本地演示模式（配置 Supabase 后自动切换云端同步）";
+          records = JSON.parse(localStorage.getItem("bart_demo_records") || "[]");
+          render();
+          return;
+        }
+        tip.textContent = "✓ 已连接加密云端数据库，数据实时同步";
+        const rpcUrl = cfg.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/get_bart_results";
+        const headers = {
+          "Content-Type": "application/json",
+          "apikey": cfg.SUPABASE_ANON_KEY
+        };
+        if (cfg.SUPABASE_ANON_KEY && cfg.SUPABASE_ANON_KEY.indexOf("eyJ") === 0) {
+          headers["Authorization"] = "Bearer " + cfg.SUPABASE_ANON_KEY;
+        }
+        const resp = await fetch(rpcUrl, {
+          method: "POST",
+          headers: headers,
+          body: JSON.stringify({ admin_pwd: currentPwd })
+        });
+        if (!resp.ok) {
+          alert("拉取数据失败或密码错误！");
+          return;
+        }
+        records = await resp.json();
+        render();
+      }
+
+      function render() {
+        document.getElementById("k-count").textContent = String(records.length);
+        const avg = (fn) => records.length ? (records.reduce((s, r) => s + Number(fn(r) || 0), 0) / records.length).toFixed(2) : "0";
+        document.getElementById("k-adj").textContent = avg(r => r.adjusted_pumps);
+        document.getElementById("k-bank").textContent = avg(r => r.total_banked_points);
+        document.getElementById("k-exp").textContent = avg(r => r.exploded_count);
+
+        const tbody = document.getElementById("tbody");
+        if (!records.length) {
+          tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#8FA2DB;padding:30px;">暂无被试提交记录</td></tr>';
+          return;
+        }
+        tbody.innerHTML = records.map((r, i) => `
+          <tr>
+            <td>${i + 1}</td>
+            <td><strong>${r.participant_id}</strong></td>
+            <td>${r.created_at ? new Date(r.created_at).toLocaleString("zh-CN", { hour12: false }) : (r.completed_at || "")}</td>
+            <td>${r.device_type || ""}</td>
+            <td>${r.formal_balloons}</td>
+            <td style="color:#FFD93D;font-weight:800;">${r.adjusted_pumps}</td>
+            <td>${r.total_banked_points}</td>
+            <td>${r.exploded_count}</td>
+            <td>${Math.round((r.explosion_rate || 0) * 100)}%</td>
+            <td>${r.mean_rt_ms}</td>
+          </tr>
+        `).join("");
+      }
+
+      function downloadCsv(filename, rows) {
+        const csv = "\uFEFF" + rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+      }
+
+      document.getElementById("btn-login").addEventListener("click", function () {
+        const p = document.getElementById("pwd").value.trim();
+        if (!cfg.SUPABASE_URL && p !== (cfg.ADMIN_PASSWORD || "bart2026")) {
+          alert("密码错误，请重试");
+          return;
+        }
+        currentPwd = p;
+        document.getElementById("login-view").style.display = "none";
+        document.getElementById("dash-view").style.display = "block";
+        fetchRecords();
+      });
+
+      document.getElementById("btn-refresh").addEventListener("click", fetchRecords);
+
+      document.getElementById("btn-exp-summary").addEventListener("click", function () {
+        const rows = [["被试编号", "来源参数", "完成时间", "设备类型", "正式气球数", "Adjusted_Pumps_未爆破均充", "安全总分", "爆破气球数", "爆破率", "总充气次数", "平均反应时ms"]];
+        records.forEach(r => {
+          const ts = r.created_at ? new Date(r.created_at).toLocaleString("zh-CN", { hour12: false }) : (r.completed_at || "");
+          rows.push([
+            "\t" + r.participant_id, r.source_param || "", "\t" + ts, r.device_type || "",
+            r.formal_balloons, r.adjusted_pumps, r.total_banked_points, r.exploded_count,
+            r.explosion_rate, r.total_pumps, r.mean_rt_ms
+          ]);
+        });
+        downloadCsv("BART_被试汇总表_" + new Date().toISOString().slice(0, 10) + ".csv", rows);
+      });
+
+      document.getElementById("btn-exp-trials").addEventListener("click", function () {
+        const rows = [["被试编号", "气球序号", "随机爆破点", "充气次数", "是否爆破(1是0否)", "本轮得分", "平均充气RT(ms)", "本轮总耗时(ms)", "记录时间"]];
+        records.forEach(r => {
+          const trials = r.trials_json || r.trials || [];
+          trials.forEach(t => {
+            rows.push([
+              "\t" + r.participant_id, t.balloon_idx, t.burst_point, t.pumps,
+              t.exploded, t.earned_points, t.mean_pump_rt_ms, t.total_trial_ms || "", "\t" + (t.timestamp || "")
+            ]);
+          });
+        });
+        downloadCsv("BART_逐试次明细表_" + new Date().toISOString().slice(0, 10) + ".csv", rows);
+      });
+    })();
+  </script>
+</body>
+</html>
