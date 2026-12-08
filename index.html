@@ -50,7 +50,15 @@
       user-select: text;
     }
     .id-input:focus { border-color: #FFD93D; }
-    .id-hint { font-size: 12px; color: #7CFFB8; margin-top: 8px; min-height: 18px; }
+    .id-input.valid { border-color: #36E58B; box-shadow: 0 0 0 3px rgba(54, 229, 139, 0.18); }
+    .id-input.invalid { border-color: #FF4D6D; }
+    .id-hint { font-size: 13px; font-weight: 700; color: #7CFFB8; margin-top: 8px; min-height: 20px; }
+    .id-hint.err { color: #FF8E9E; }
+    .resume-link {
+      display: none; margin-top: 14px; text-align: center;
+      font-size: 13px; font-weight: 700; color: #8ED8FF;
+      text-decoration: underline; cursor: pointer; background: none; border: none; width: 100%;
+    }
 
     .btn-primary {
       width: 100%; height: 52px; border: none; border-radius: 14px;
@@ -169,12 +177,14 @@
       </div>
 
       <div class="card">
-        <label id="cfg-id-label" class="field-label" for="participant-id">请输入您的实验编号（需与刚才问卷中填写的一致）</label>
-        <input id="participant-id" class="id-input" type="text" maxlength="40" placeholder="例如：手机号后四位 或 匿名代号" />
+        <label id="cfg-id-label" class="field-label" for="participant-id">被试编号</label>
+        <p id="cfg-id-desc" style="font-size:13px;color:#B4C4EC;margin-bottom:10px;">开始前请填写主试发给你的被试编号，形如 P017-L 。</p>
+        <input id="participant-id" class="id-input" type="text" maxlength="40" placeholder="例如：P025-F" />
         <div id="id-hint" class="id-hint"></div>
       </div>
 
-      <button id="btn-start" class="btn-primary" type="button">确认编号并开始实验</button>
+      <button id="btn-start" class="btn-primary" type="button" disabled>下一步</button>
+      <button id="btn-resume" class="resume-link" type="button"></button>
     </section>
 
     <!-- 2. 实验任务页 -->
@@ -243,19 +253,53 @@
   <script>
     (function () {
       const cfg = window.BART_CONFIG || {};
-      document.getElementById("cfg-title").textContent = cfg.STUDY_TITLE || "气球风险决策任务 (BART)";
+      document.getElementById("cfg-title").textContent = cfg.STUDY_TITLE || "气球任务";
       document.getElementById("cfg-subtitle").textContent = cfg.STUDY_SUBTITLE || "行为决策实验";
-      document.getElementById("cfg-id-label").textContent = cfg.ID_LABEL || "请输入您的实验编号";
-      document.getElementById("participant-id").placeholder = cfg.ID_PLACEHOLDER || "例如：手机号后四位";
+      document.getElementById("cfg-id-label").textContent = cfg.ID_LABEL || "被试编号";
+      if (cfg.ID_DESC) document.getElementById("cfg-id-desc").textContent = cfg.ID_DESC;
+      document.getElementById("participant-id").placeholder = cfg.ID_PLACEHOLDER || "例如：P025-F";
 
       // 自动读取问卷星 URL 传参 (?uid= / ?id= / ?sojumpparm= / ?sub=)
       const params = new URLSearchParams(window.location.search);
       const urlId = params.get("uid") || params.get("id") || params.get("sojumpparm") || params.get("sub") || "";
       const idInput = document.getElementById("participant-id");
       const idHint = document.getElementById("id-hint");
+      const btnStart = document.getElementById("btn-start");
+      const btnResume = document.getElementById("btn-resume");
+      const CHECKPOINT_KEY = "bart_checkpoint_v1";
+
+      function validateId(raw) {
+        const val = (raw || "").trim().toUpperCase();
+        // 允许 2~32 位字母/数字/连字符/下划线（兼容 P025-F、P017-L 及常规编号）
+        if (!val) {
+          idInput.className = "id-input";
+          idHint.className = "id-hint";
+          idHint.textContent = "";
+          btnStart.disabled = true;
+          return "";
+        }
+        if (/^[A-Za-z0-9_-]{2,32}$/.test(val)) {
+          idInput.className = "id-input valid";
+          idHint.className = "id-hint";
+          idHint.textContent = "✓ 编号有效：" + val;
+          btnStart.disabled = false;
+          return val;
+        } else {
+          idInput.className = "id-input invalid";
+          idHint.className = "id-hint err";
+          idHint.textContent = "编号格式不正确，请输入字母、数字或连字符（形如 P017-L）";
+          btnStart.disabled = true;
+          return "";
+        }
+      }
+
+      idInput.addEventListener("input", function () {
+        validateId(idInput.value);
+      });
+
       if (urlId) {
         idInput.value = urlId;
-        idHint.textContent = "✓ 已自动同步问卷星传来的被试编号，请核对无误后直接开始";
+        validateId(urlId);
       }
 
       // Web Audio 充气 / 存分 / 爆破音效
@@ -358,6 +402,47 @@
         stageMsg.textContent = "点击「充气」涨分，或随时「存分」落袋为安";
       }
 
+      function saveCheckpoint() {
+        try {
+          if (!state.isPractice && state.trials.length > 0 && state.trials.length < (cfg.FORMAL_BALLOONS || 32)) {
+            localStorage.setItem(CHECKPOINT_KEY, JSON.stringify({
+              participantId: state.participantId,
+              bankPoints: state.bankPoints,
+              trials: state.trials
+            }));
+          }
+        } catch (e) {}
+      }
+
+      function clearCheckpoint() {
+        try { localStorage.removeItem(CHECKPOINT_KEY); } catch (e) {}
+      }
+
+      function checkExistingCheckpoint() {
+        try {
+          const raw = localStorage.getItem(CHECKPOINT_KEY);
+          if (!raw) return;
+          const cp = JSON.parse(raw);
+          const total = cfg.FORMAL_BALLOONS || 32;
+          if (cp && cp.participantId && Array.isArray(cp.trials) && cp.trials.length > 0 && cp.trials.length < total) {
+            btnResume.style.display = "block";
+            btnResume.textContent = "检测到未完成的任务（" + cp.participantId + " 已完成 " + cp.trials.length + "/" + total + "），点这里继续";
+            btnResume.onclick = function () {
+              state.participantId = cp.participantId;
+              state.isPractice = false;
+              state.totalInPhase = total;
+              state.bankPoints = cp.bankPoints || 0;
+              state.trials = cp.trials;
+              state.balloonIdx = cp.trials.length + 1;
+              document.getElementById("hud-sub-id").textContent = "编号：" + state.participantId;
+              showScreen(scrTask);
+              setupBalloon();
+            };
+          }
+        } catch (e) {}
+      }
+      checkExistingCheckpoint();
+
       function recordTrial(exploded) {
         const now = performance.now();
         const meanPumpRt = state.pumpRts.length
@@ -374,6 +459,7 @@
             total_trial_ms: Math.round(now - state.balloonStartTime),
             timestamp: new Date().toISOString()
           });
+          saveCheckpoint();
         }
       }
 
@@ -520,6 +606,7 @@
       }
 
       function finishExperiment() {
+        clearCheckpoint();
         const payload = computeSummary();
         state.finalPayload = payload;
         document.getElementById("done-id-text").textContent = "被试编号：" + payload.participant_id;
@@ -529,13 +616,13 @@
         uploadResult(payload);
       }
 
-      document.getElementById("btn-start").addEventListener("click", function () {
-        const val = idInput.value.trim();
+      btnStart.addEventListener("click", function () {
+        const val = validateId(idInput.value);
         if (!val) {
-          alert("请先输入您的实验编号（与问卷星填写的保持一致），以便数据对齐！");
           idInput.focus();
           return;
         }
+        clearCheckpoint();
         state.participantId = val;
         document.getElementById("hud-sub-id").textContent = "编号：" + val;
         showScreen(scrTask);
