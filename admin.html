@@ -31,6 +31,12 @@
     .btn-blue { background: #2D6BFF; color: #FFFFFF; }
     .btn-green { background: #17A86A; color: #FFFFFF; }
     .btn-ghost { background: rgba(255,255,255,0.08); color: #DCE5FF; border: 1px solid rgba(145,168,255,0.35); }
+    .btn-del {
+      height: 28px; border-radius: 8px; border: 1px solid rgba(255, 92, 114, 0.45);
+      background: rgba(255, 92, 114, 0.14); color: #FF8A9B; padding: 0 10px;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .btn-del:hover { background: rgba(255, 92, 114, 0.28); color: #FFFFFF; }
     .header {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
       gap: 12px; margin-bottom: 20px;
@@ -99,6 +105,7 @@
               <th>爆破数</th>
               <th>爆破率</th>
               <th>平均反应时(ms)</th>
+              <th>操作</th>
             </tr>
           </thead>
           <tbody id="tbody"></tbody>
@@ -153,7 +160,7 @@
 
         const tbody = document.getElementById("tbody");
         if (!records.length) {
-          tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#8FA2DB;padding:30px;">暂无被试提交记录</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;color:#8FA2DB;padding:30px;">暂无被试提交记录</td></tr>';
           return;
         }
         tbody.innerHTML = records.map((r, i) => `
@@ -168,9 +175,44 @@
             <td>${r.exploded_count}</td>
             <td>${Math.round((r.explosion_rate || 0) * 100)}%</td>
             <td>${r.mean_rt_ms}</td>
+            <td><button class="btn-del" type="button" data-id="${r.id ?? ""}" data-pid="${String(r.participant_id || "").replace(/"/g, "&quot;")}" data-idx="${i}">删除</button></td>
           </tr>
         `).join("");
       }
+
+      async function deleteRecord(id, pid, idx) {
+        if (!confirm("确定永久删除被试「" + pid + "」的这条记录吗？删除后无法恢复。")) return;
+        if (!cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) {
+          records.splice(idx, 1);
+          localStorage.setItem("bart_demo_records", JSON.stringify(records));
+          render();
+          return;
+        }
+        const rpcUrl = cfg.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/delete_bart_result";
+        const headers = {
+          "Content-Type": "application/json",
+          "apikey": cfg.SUPABASE_ANON_KEY
+        };
+        if (cfg.SUPABASE_ANON_KEY && cfg.SUPABASE_ANON_KEY.indexOf("eyJ") === 0) {
+          headers["Authorization"] = "Bearer " + cfg.SUPABASE_ANON_KEY;
+        }
+        const resp = await fetch(rpcUrl, {
+          method: "POST",
+          headers: headers,
+          body: JSON.stringify({ admin_pwd: currentPwd, target_id: Number(id) })
+        });
+        if (!resp.ok) {
+          alert("删除失败，请检查密码或网络连接！");
+          return;
+        }
+        fetchRecords();
+      }
+
+      document.getElementById("tbody").addEventListener("click", function (e) {
+        const btn = e.target.closest(".btn-del");
+        if (!btn) return;
+        deleteRecord(btn.getAttribute("data-id"), btn.getAttribute("data-pid"), Number(btn.getAttribute("data-idx")));
+      });
 
       function downloadCsv(filename, rows) {
         const csv = "\uFEFF" + rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
